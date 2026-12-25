@@ -30,9 +30,10 @@ public class MainActivity extends Activity {
     private static final String[] URLS  = {"https://www.douyin.com/", "https://www.tiktok.com/"};
     private static final String PREF = "site_cfg";
     private static final String K_SITE = "site";
+    // 电脑版 UA：抖音 / TikTok 给桌面版网页（用户要求电脑版）
     private static final String MOBILE_UA =
-        "Mozilla/5.0 (Linux; Android 13; Xiaomi phone) AppleWebKit/537.36 "
-        + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        + "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
     private WebView web;
     private TextView switchBtn;
