@@ -21,25 +21,28 @@ import android.widget.TextView;
 
 /**
  * 双版合一 · 刷视频版：
- * 抖音（国内 www.douyin.com）+ TikTok（国际 www.tiktok.com），右上角「切换」单选。
- * 体验对齐刷视频 App：移动版视频流、自动播放、HTML5 视频全屏、沉浸式全屏、
- * 禁长按弹菜单、消过度滚动回弹，Cookie 两站独立持久化。
+ * 抖音（国内）+ TikTok（国际），右上角「切换」单选，选择持久化。
+ * 入口直进竖屏 feed；注入脚本持续清掉页头 / "打开 App" 横幅 / 登录引导；
+ * 视频全屏、沉浸式、自动播放、禁长按、消过度滚动。Cookie 两站独立持久化。
  */
 public class MainActivity extends Activity {
     private static final String[] NAMES = {"抖音（国内版）", "TikTok（国际版）"};
-    private static final String[] URLS  = {"https://www.douyin.com/", "https://www.tiktok.com/"};
+    /* 入口直进刷视频流，不落网页首页 */
+    private static final String[] URLS = {
+        "https://www.douyin.com/?recommend=1",
+        "https://www.tiktok.com/foryou"
+    };
     private static final String PREF = "site_cfg";
     private static final String K_SITE = "site";
-    /* 移动版 UA：两站都给竖屏视频流（网页默认可上下滑刷） */
     private static final String MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 13; Xiaomi 2211133C) AppleWebKit/537.36 "
         + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
     private WebView web;
     private FrameLayout root;
-    private View customView;                 // HTML5 视频全屏视图
+    private View customView;
     private WebChromeClient.CustomViewCallback customCb;
-    private int site;                        // 0=抖音 1=TikTok
+    private int site;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -51,27 +54,24 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.BLACK);   // 刷视频黑底，不闪白
+        web.setBackgroundColor(Color.BLACK);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);  // 刷视频自动播，不点一下
+        s.setMediaPlaybackRequiresUserGesture(false);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setUserAgentString(MOBILE_UA);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setSupportZoom(false);
-        s.setTextZoom(100);                    // 别跟系统字体放大
+        s.setTextZoom(100);
 
-        /* 长按视频/图不弹复制菜单，别打断刷视频 */
         web.setLongClickable(false);
         web.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) { return true; }
         });
-
-        /* 消掉上下拉的过度滚动回弹 —— 竖屏 feed 手感更接近原生 */
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         CookieManager cm = CookieManager.getInstance();
@@ -89,10 +89,10 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String u) {
                 CookieManager.getInstance().flush();
+                injectAppMode();
             }
         });
 
-        /* HTML5 视频全屏：点全屏按钮铺满整个屏幕，返回键退出全屏 */
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onShowCustomView(View view, CustomViewCallback callback) {
@@ -115,7 +115,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 右上角悬浮「切换」（半透明胶囊，不碍刷视频）
         float dp = getResources().getDisplayMetrics().density;
         TextView switchBtn = new TextView(this);
         switchBtn.setText("切换");
@@ -144,7 +143,30 @@ public class MainActivity extends Activity {
         else web.restoreState(savedInstanceState);
     }
 
-    /** 沉浸式全屏：状态栏/导航栏隐藏，滑出后自动缩回 —— 全屏刷视频的底子 */
+    /* ── App 化注入：持续删页头 / 下载横幅 / 登录引导，让网页只剩视频流 ──
+       选择器不用引号包裹属性值（CSS 合法），整个 JS 零反斜杠，不会踩 Java 转义。 */
+    private void injectAppMode() {
+        if (web == null) return;
+        String js =
+            "(function(){" +
+            "if(window.__appClean)return;window.__appClean=1;" +
+            "var st=document.createElement('style');" +
+            "st.textContent='html,body{background:#000!important;}" +
+            "header,nav,.download-guide,[data-e2e=top-login-banner]," +
+            "[data-e2e=browse-login],[class*=DownloadGuide],[class*=download-guide]," +
+            "[class*=open-app],[class*=OpenApp]{display:none!important;}';" +
+            "(document.head||document.documentElement).appendChild(st);" +
+            "function clean(){try{document.querySelectorAll(" +
+            "'header,nav,.download-guide,[data-e2e=top-login-banner]," +
+            "[data-e2e=browse-login],[class*=DownloadGuide],[class*=download-guide]," +
+            "[class*=open-app],[class*=OpenApp]'" +
+            ").forEach(function(e){e.remove();})}catch(x){}}" +
+            "clean();" +
+            "new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});" +
+            "})()";
+        web.evaluateJavascript(js, null);
+    }
+
     private void hideSystemUi() {
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -181,8 +203,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (customView != null) {                    // 全屏视频中：返回=退出全屏
-            web.setWebChromeClient(null);
+        if (customView != null) {
             if (customCb != null) customCb.onCustomViewHidden();
             customCb = null;
             customView = null;
