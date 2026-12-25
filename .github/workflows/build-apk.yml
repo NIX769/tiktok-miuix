@@ -1,0 +1,52 @@
+name: Build TikTok APK
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OWNER: NIX769
+      REPO: tiktok-miuix
+      BRANCH: main
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build
+        run: gradle assembleRelease --no-daemon
+
+      - name: Publish APK to repo
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, json, os, urllib.request
+          api = 'https://api.github.com'
+          H = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+               'Accept': 'application/vnd.github+json',
+               'Content-Type': 'application/json', 'User-Agent': 'ci'}
+          data = open('app/build/outputs/apk/release/app-release.apk', 'rb').read()
+          sha = hashlib.sha256(data).hexdigest()
+          name = 'tiktok-v1.0.apk'
+          def put(path, blob, msg):
+              url = f"{api}/repos/{os.environ['OWNER']}/{os.environ['REPO']}/contents/{path}?ref={os.environ['BRANCH']}"
+              cur = json.load(urllib.request.urlopen(urllib.request.Request(url, headers=H), timeout=60))
+              body = {'message': msg, 'branch': os.environ['BRANCH'],
+                      'content': base64.b64encode(blob).decode(), 'sha': cur['sha']}
+              r = urllib.request.urlopen(urllib.request.Request(url, data=json.dumps(body).encode(), method='PUT', headers=H), timeout=180)
+              print(path, json.load(r)['commit']['sha'][:8])
+          put('apk/' + name, data, 'ci: Release APK ' + name)
+          put('apk/' + name + '.sha256', (sha + '\n').encode(), 'ci: ' + name + ' sha256')
+          print('SHA256=' + sha)
+          PY
